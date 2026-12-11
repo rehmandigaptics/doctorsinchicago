@@ -40,6 +40,7 @@ jobs:
   deploy:
     needs: build
     permissions:
+      actions: read
       pages: write
       id-token: write
     environment:
@@ -47,6 +48,22 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     runs-on: ubuntu-latest
     steps:
+      - name: Wait for GitHub Pages branch build
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const deadline = Date.now() + 180_000;
+            while (Date.now() < deadline) {
+              const { data } = await github.rest.actions.listWorkflowRunsForRepo({ owner, repo, per_page: 100 });
+              const runningBuild = data.workflow_runs.find(
+                (run) => run.path === "dynamic/pages/pages-build-deployment" && run.status !== "completed"
+              );
+              if (!runningBuild) return;
+              core.info(`Waiting for branch deployment ${runningBuild.id} to finish.`);
+              await new Promise((resolve) => setTimeout(resolve, 5000));
+            }
+            core.setFailed("Timed out waiting for the GitHub Pages branch deployment.");
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
